@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { items, type ItemId } from '../data/gameData';
 import { itemName, itemNameEn, itemSearchText } from '../core/db';
 import { fmt } from '../core/factory';
+import { itemNamesDe } from '../data/i18n';
 
 /** useState backed by localStorage (fails silently when storage is unavailable). */
 export function usePersistent<T>(key: string, initial: T): [T, (v: T | ((p: T) => T)) => void] {
@@ -37,12 +38,27 @@ export function ItemPicker({
   placeholder?: string;
 }) {
   const listId = useId();
-  const [text, setText] = useState(value ? itemName(value) : '');
-  useEffect(() => setText(value ? itemName(value) : ''), [value]);
+  const label = value ? itemName(value) : '';
+  const [text, setText] = useState(label);
+  // follows the selected item as well as the language switch
+  useEffect(() => setText(label), [label]);
   const options = items
     .filter((i) => !filter || filter(i.id))
     .map((i) => ({ id: i.id, label: itemName(i.id) }))
     .sort((a, b) => a.label.localeCompare(b.label, 'de'));
+
+  const exactMatch = (t: string) =>
+    options.find((i) => [i.label, itemNameEn(i.id), itemNamesDe[i.id] ?? ''].some((n) => n.toLowerCase() === t));
+
+  /** Leaving the field (or Enter) accepts a unique partial match, otherwise restores the selection. */
+  const commit = () => {
+    const t = text.trim().toLowerCase();
+    const partial = t ? options.filter((i) => itemSearchText(i.id).includes(t)) : [];
+    const hit = exactMatch(t) ?? (partial.length === 1 ? partial[0] : undefined);
+    if (hit) onChange(hit.id);
+    setText(hit ? hit.label : label);
+  };
+
   return (
     <>
       <input
@@ -52,13 +68,11 @@ export function ItemPicker({
         placeholder={placeholder}
         onChange={(e) => {
           setText(e.target.value);
-          const t = e.target.value.trim().toLowerCase();
-          // exact match on German or English name, else the only partial match
-          const exact = options.find((i) => i.label.toLowerCase() === t || itemNameEn(i.id).toLowerCase() === t);
-          const partial = t.length > 2 ? options.filter((i) => itemSearchText(i.id).includes(t)) : [];
-          const hit = exact ?? (partial.length === 1 ? partial[0] : undefined);
+          const hit = exactMatch(e.target.value.trim().toLowerCase());
           if (hit) onChange(hit.id);
         }}
+        onKeyDown={(e) => e.key === 'Enter' && commit()}
+        onBlur={commit}
         onFocus={(e) => e.target.select()}
       />
       <datalist id={listId}>
@@ -68,6 +82,58 @@ export function ItemPicker({
       </datalist>
     </>
   );
+}
+
+/**
+ * Number field that may be empty while typing. Only valid values are reported;
+ * leaving the field with an invalid value restores the last valid one.
+ */
+export function NumberInput({
+  value,
+  onChange,
+  min = 0,
+  integer,
+  className,
+}: {
+  value: number;
+  onChange: (v: number) => void;
+  min?: number;
+  integer?: boolean;
+  className?: string;
+}) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText((t) => (t !== '' && Number(t) === value ? t : String(value))), [value]);
+  return (
+    <input
+      type="number"
+      className={className}
+      min={min}
+      step={integer ? 1 : 'any'}
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        const v = Number(e.target.value);
+        if (e.target.value !== '' && v >= min && (!integer || Number.isInteger(v))) onChange(v);
+      }}
+      onBlur={() => setText(String(value))}
+    />
+  );
+}
+
+/** "→ Stator (2/min)": where an item is delivered to. */
+export function DestChip({ item, rate }: { item: ItemId; rate: number }) {
+  return (
+    <span className="chip">
+      → {itemName(item)} <span className="muted">({fmt(rate, 2)}/min)</span>
+    </span>
+  );
+}
+
+/** Building material as text, e.g. "640 Einfaches Baumaterial". */
+export function costText(cost: { total: Map<ItemId, number>; unknown: boolean }): string {
+  const parts = [...cost.total].map(([item, n]) => `${fmt(n)} ${itemName(item)}`);
+  if (cost.unknown) parts.push('unbekannte Kosten');
+  return parts.join(' + ') || '–';
 }
 
 export function Rate({ v, unit = '/min' }: { v: number; unit?: string }) {

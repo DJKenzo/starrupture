@@ -107,3 +107,15 @@ export const EPS = 1e-9;
 export function ceilSafe(x: number): number {
   return Math.ceil(x - 1e-7);
 }
+
+/** Total building material for a set of machines (machine id -> count). */
+export function buildCost(counts: Iterable<[string, number]>): { total: Map<ItemId, number>; unknown: boolean } {
+  const total = new Map<ItemId, number>();
+  let unknown = false;
+  for (const [id, n] of counts) {
+    const c = machineById.get(id)?.cost;
+    if (c) total.set(c.item, (total.get(c.item) ?? 0) + c.amount * n);
+    else unknown = true;
+  }
+  return { total, unknown };
+}

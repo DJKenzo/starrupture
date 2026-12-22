@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { purityLabel, type ItemId, type Purity } from '../data/gameData';
-import { defaultRecipe, itemName, machineById, machineName, recipeById, recipesFor, recipeName } from '../core/db';
+import { buildCost, defaultRecipe, itemName, machineById, machineName, recipeById, recipesFor, recipeName } from '../core/db';
 import { fmt, simulate, type Factory, type FactoryGroup, type GroupResult, type GroupStatus } from '../core/factory';
-import { downloadJson, ItemChip, ItemPicker, pickJsonFile, UtilBar, uid } from './common';
+import { costText, downloadJson, ItemChip, ItemPicker, NumberInput, pickJsonFile, UtilBar, uid } from './common';
 
 const statusInfo: Record<GroupStatus, { label: string; cls: string }> = {
   ok: { label: 'Voll ausgelastet', cls: 'ok' },
@@ -171,7 +171,12 @@ function FactoryEditor({
     return cols.filter(Boolean);
   }, [factory.groups, result]);
 
-  const problems = result.groups.filter((g) => g.status === 'bottleneck' || g.status === 'starved').length;
+  const problems = result.groups.filter((g) => g.status === 'bottleneck' || g.status === 'starved' || g.status === 'idle').length;
+  const fixable = result.balance.some((b) => b.demand > b.maxSupply + 1e-6 && (b.producerRecipe || defaultRecipe(b.item)));
+  const cost = buildCost(factory.groups.flatMap((g): [string, number][] => {
+    const r = recipeById.get(g.recipeId);
+    return r ? [[r.machine, g.count]] : [];
+  }));
   const missingInputs = result.balance.filter((b) => b.demand > b.maxSupply + 1e-6 && !b.producerRecipe);
   const finals = result.balance.filter((b) => b.isFinal && b.supply > 0);
 
@@ -206,7 +211,7 @@ function FactoryEditor({
           <div className="row wrap">
             <ItemPicker value={srcItem} onChange={setSrcItem} />
             <label className="rate-input">
-              <input type="number" min={0} value={srcRate} onChange={(e) => setSrcRate(Number(e.target.value))} />
+              <NumberInput value={srcRate} onChange={setSrcRate} />
               <span>/min</span>
             </label>
             <button
@@ -220,14 +225,10 @@ function FactoryEditor({
             {factory.sources.map((s) => (
               <span key={s.id} className="chip">
                 {itemName(s.item)}{' '}
-                <input
+                <NumberInput
                   className="mini"
-                  type="number"
-                  min={0}
                   value={s.rate}
-                  onChange={(e) =>
-                    update({ ...factory, sources: factory.sources.map((x) => (x.id === s.id ? { ...x, rate: Number(e.target.value) } : x)) })
-                  }
+                  onChange={(rate) => update({ ...factory, sources: factory.sources.map((x) => (x.id === s.id ? { ...x, rate } : x)) })}
                 />
                 /min
                 <button className="icon" onClick={() => update({ ...factory, sources: factory.sources.filter((x) => x.id !== s.id) })}>
@@ -247,9 +248,11 @@ function FactoryEditor({
               <div className="muted">
                 Strom: {fmt(result.totalPower)} MW{result.unknownPower ? ' + unbekannte' : ''} · Endprodukte:{' '}
                 {finals.length ? finals.map((b) => `${itemName(b.item)} ${fmt(b.supply, 2)}/min`).join(', ') : '–'}
+                <br />
+                Baukosten: {costText(cost)}
               </div>
             </div>
-            {(problems > 0 || missingInputs.length > 0) && (
+            {fixable && (
               <button className="primary" onClick={fixAll}>
                 Engpässe automatisch beheben
               </button>
@@ -390,7 +393,7 @@ function GroupCard({
       <div className="row">
         <div className="counter">
           <button onClick={() => onCount(Math.max(1, gr.group.count - 1))}>−</button>
-          <input type="number" min={1} value={gr.group.count} onChange={(e) => onCount(Math.max(1, Math.floor(Number(e.target.value))))} />
+          <NumberInput min={1} integer value={gr.group.count} onChange={onCount} />
           <button onClick={() => onCount(gr.group.count + 1)}>+</button>
         </div>
         <span className="muted">Maschinen</span>

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { recipes, items, machines } from '../data/gameData';
 import { itemNamesDe, machineNamesDe } from '../data/i18n';
-import { itemById, machineById, recipeById } from './db';
-import { plan, buildTree } from './planner';
+import { buildCost, itemById, machineById, recipeById } from './db';
+import { headroom, plan, buildTree } from './planner';
 import { simulate } from './factory';
 import { recipes as allRecipes } from '../data/gameData';
 
@@ -50,6 +50,36 @@ describe('planner', () => {
     const l = line(p, 'rotor');
     expect(l.perMachine).toBeCloseTo(10);
     expect(l.machinesExact).toBeCloseTo(0.1);
+  });
+
+  it('puts every raw resource in stage 0 and products above their inputs', () => {
+    const p = plan([{ item: 'stator', rate: 1 }]);
+    expect(line(p, 'titanium-ore').stage).toBe(0);
+    expect(line(p, 'wolfram-ore').stage).toBe(0);
+    expect(line(p, 'stator').stage).toBe(4);
+    for (const i of items) {
+      const q = plan([{ item: i.id, rate: 7 }]);
+      const stage = new Map(q.lines.map((l) => [l.item, l.stage]));
+      for (const l of q.lines) for (const f of l.inputs) expect(l.stage).toBeGreaterThan(stage.get(f.item) ?? -1);
+    }
+  });
+
+  it('headroom raises the target without needing more machines', () => {
+    for (const i of items) {
+      const p = plan([{ item: i.id, rate: 7 }]);
+      if (!p.lines.length) continue;
+      const q = plan([{ item: i.id, rate: 7 * headroom(p) }]);
+      expect([...q.totalMachines], i.id).toEqual([...p.totalMachines]);
+      expect(Math.max(...q.lines.map((l) => l.utilization)), i.id).toBeCloseTo(1);
+    }
+  });
+
+  it('sums building costs and flags unknown ones', () => {
+    const c = buildCost([['smelter', 2], ['furnace', 1], ['mega-press', 3]]);
+    expect(c.total.get('basic-building-material')).toBe(400);
+    expect(c.total.get('intermediate-building-material')).toBe(240);
+    expect(c.unknown).toBe(false);
+    expect(buildCost([['pyro-forge', 1]]).unknown).toBe(true);
   });
 
   it('respects purity for extractors', () => {

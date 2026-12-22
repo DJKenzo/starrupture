@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { purityLabel, type ItemId, type Purity } from '../data/gameData';
-import { itemName, machineById, machineName, recipesFor } from '../core/db';
-import { perMachineRate, plan, type Plan, type PlanOptions, type Target } from '../core/planner';
+import { buildCost, itemName, machineById, machineName, recipesFor } from '../core/db';
+import { headroom, perMachineRate, plan, type Plan, type PlanOptions, type Target } from '../core/planner';
 import { fmt, type Factory } from '../core/factory';
-import { ItemChip, ItemPicker, Rate, UtilBar, uid, usePersistent } from './common';
+import { costText, DestChip, ItemChip, ItemPicker, NumberInput, Rate, UtilBar, uid, usePersistent } from './common';
 
 interface Props {
   purity: Purity;
@@ -32,24 +32,25 @@ export function Calculator({ purity, railCapacity, railName, onCreateFactory, fo
 
   const extractorLines = result.lines.filter((l) => machineById.get(l.recipe.machine)?.kind === 'extractor');
   const targetItems = new Set(result.targets.map((t) => t.item));
-  const maxDepth = Math.max(0, ...result.lines.map((l) => l.depth));
+  const maxStage = Math.max(0, ...result.lines.map((l) => l.stage));
 
   // flow order: raw resources first, desired products last
-  const stages = new Map<number, typeof result.lines>();
-  for (const l of result.lines) stages.set(l.depth, [...(stages.get(l.depth) ?? []), l]);
-  const stageOrder = [...stages.keys()].sort((a, b) => b - a);
+  const stages = Array.from({ length: maxStage + 1 }, (_, n) => result.lines.filter((l) => l.stage === n));
 
   // where does each item go?
   const consumers = new Map<ItemId, { item: ItemId; rate: number }[]>();
   for (const l of result.lines) {
     for (const f of l.inputs) consumers.set(f.item, [...(consumers.get(f.item) ?? []), { item: l.item, rate: f.rate }]);
   }
-  const stageLabel = (depth: number) => {
-    const n = maxDepth - depth + 1;
-    if (depth === 0) return `Stufe ${n} · Ziel`;
-    if (depth === maxDepth) return `Stufe ${n} · Rohstoffe`;
-    return `Stufe ${n}`;
+  const stageLabel = (n: number) => {
+    if (n === 0) return `Stufe 1 · Rohstoffe${result.imports.length ? ' & Import' : ''}`;
+    return `Stufe ${n + 1}${n === maxStage ? ' · Ziel' : ''}`;
   };
+
+  // how far the targets can grow with the machines that are needed anyway
+  const scale = headroom(result);
+  const scaled = (rate: number) => Math.floor(rate * scale * 1000 + 1e-6) / 1000;
+  const cost = buildCost(result.totalMachines);
 
   const toFactory = () => {
     onCreateFactory({
@@ -73,13 +74,7 @@ export function Calculator({ purity, railCapacity, railName, onCreateFactory, fo
             <div className="target-row" key={i}>
               <ItemPicker value={t.item} onChange={(item) => updateTarget(i, { item })} />
               <label className="rate-input">
-                <input
-                  type="number"
-                  min={0}
-                  step="any"
-                  value={t.rate}
-                  onChange={(e) => updateTarget(i, { rate: Math.max(0, Number(e.target.value)) })}
-                />
+                <NumberInput value={t.rate} onChange={(rate) => updateTarget(i, { rate })} />
                 <span>/min</span>
               </label>
               <button className="icon" title="Entfernen" onClick={() => setTargets(targets.filter((_, j) => j !== i))}>
@@ -101,12 +96,12 @@ export function Calculator({ purity, railCapacity, railName, onCreateFactory, fo
 
       {result.cycle && <div className="alert bad">Kreislauf in den Rezepten: {result.cycle.map(itemName).join(' → ')}</div>}
 
-      {result.lines.length > 0 && (
+      {(result.lines.length > 0 || result.imports.length > 0) && (
         <>
           <section className="stats">
             <Stat label="Maschinen gesamt" value={String([...result.totalMachines.values()].reduce((a, b) => a + b, 0))} />
             <Stat label="Strom" value={`${fmt(result.totalPower)} MW${result.unknownPower ? ' +?' : ''}`} />
-            <Stat label="Produktionsstufen" value={String(Math.max(...result.lines.map((l) => l.depth)) + 1)} />
+            <Stat label="Produktionsstufen" value={String(maxStage + 1)} />
             <Stat label="Rail-Tier" value={`${railName} (${railCapacity}/min)`} />
           </section>
 
@@ -128,6 +123,16 @@ export function Calculator({ purity, railCapacity, railName, onCreateFactory, fo
               </div>
             </div>
 
+            {scale > 1.005 && (
+              <div className="headroom">
+                Diese Maschinen schaffen bis zu{' '}
+                <b>{result.targets.map((t) => `${fmt(scaled(t.rate), 2)}/min ${itemName(t.item)}`).join(' + ')}</b>, ohne dass du mehr bauen musst.
+                <button className="link" onClick={() => setTargets(targets.map((t) => ({ ...t, rate: scaled(t.rate) })))}>
+                  Menge übernehmen
+                </button>
+              </div>
+            )}
+
             {view === 'table' ? (
               <div className="table-wrap">
                 <table className="plan">
@@ -144,12 +149,46 @@ export function Calculator({ purity, railCapacity, railName, onCreateFactory, fo
                       <th className="r">Strom</th>
                     </tr>
                   </thead>
-                  {stageOrder.map((depth) => (
-                    <tbody key={depth}>
-                      <tr className="stage-row">
-                        <td colSpan={9}>{stageLabel(depth)}</td>
-                      </tr>
-                      {stages.get(depth)!.map((l) => {
+                  {stages.map((stageLines, n) => (
+                    <tbody key={n}>
+                      {(stageLines.length > 0 || (n === 0 && result.imports.length > 0)) && (
+                        <tr className="stage-row">
+                          <td colSpan={9}>{stageLabel(n)}</td>
+                        </tr>
+                      )}
+                      {n === 0 &&
+                        result.imports.map((f) => (
+                          <tr key={f.item} className={targetItems.has(f.item) ? 'target-line' : ''}>
+                            <td>
+                              <a className="item-link" onClick={() => focusItem?.(f.item)}>
+                                {itemName(f.item)}
+                              </a>
+                            </td>
+                            <td>
+                              {recipesFor.has(f.item) ? (
+                                <RecipeSelect item={f.item} value={null} onChange={(v) => setChoice({ ...choice, [f.item]: v })} />
+                              ) : (
+                                <span className="muted small">Kein Rezept bekannt</span>
+                              )}
+                            </td>
+                            <td className="muted small">extern liefern</td>
+                            <td className="r muted">–</td>
+                            <td />
+                            <td className="r">
+                              <b>
+                                <Rate v={f.rate} />
+                              </b>
+                            </td>
+                            <td className="chips">
+                              {(consumers.get(f.item) ?? []).map((c) => (
+                                <DestChip key={c.item} item={c.item} rate={c.rate} />
+                              ))}
+                            </td>
+                            <td className="r">{Math.ceil(f.rate / railCapacity - 1e-7)}</td>
+                            <td className="r muted">–</td>
+                          </tr>
+                        ))}
+                      {stageLines.map((l) => {
                         const isTarget = targetItems.has(l.item);
                         const extractor = machineById.get(l.recipe.machine)?.kind === 'extractor';
                         return (
@@ -187,15 +226,15 @@ export function Calculator({ purity, railCapacity, railName, onCreateFactory, fo
                               </b>
                               {l.machinesExact < 1 - 1e-6 && (
                                 <div className="min-note" title="Eine Maschine schafft bei 100 % Auslastung so viel">
-                                  (min. {fmt(l.perMachine, 2)}/min)
+                                  (1 Maschine: {fmt(l.perMachine, 2)}/min)
                                 </div>
                               )}
                             </td>
                             <td className="chips">
                               {(consumers.get(l.item) ?? []).map((c) => (
-                                <ItemChip key={c.item} item={c.item} rate={c.rate} />
+                                <DestChip key={c.item} item={c.item} rate={c.rate} />
                               ))}
-                              {isTarget && <span className="chip goal">Ziel {fmt(result.targets.filter((t) => t.item === l.item).reduce((a, t) => a + t.rate, 0), 2)}</span>}
+                              {isTarget && <span className="chip goal">Ziel ({fmt(result.targets.filter((t) => t.item === l.item).reduce((a, t) => a + t.rate, 0), 2)}/min)</span>}
                             </td>
                             <td className={`r ${l.railsOut > 1 ? 'warn' : ''}`} title={`${fmt(l.rate)}/min bei ${railCapacity}/min pro Rail`}>
                               {l.railsOut}
@@ -270,9 +309,15 @@ export function Calculator({ purity, railCapacity, railName, onCreateFactory, fo
                             <b>{n}×</b>
                           </td>
                           <td className="r muted">{p == null ? '? MW' : `${fmt(p * n)} MW`}</td>
+                          <td className="r muted cost">{costText(buildCost([[m, n]]))}</td>
                         </tr>
                       );
                     })}
+                  <tr>
+                    <td colSpan={4}>
+                      <b>Baukosten gesamt:</b> {costText(cost)}
+                    </td>
+                  </tr>
                 </tbody>
               </table>
             </div>
@@ -288,7 +333,7 @@ function MinHint({ rate, perMachine, onApply }: { rate: number; perMachine?: num
   if (!perMachine || rate <= 0 || rate >= perMachine - 1e-6) return null;
   return (
     <span className="min-hint">
-      Unter dem Minimum: 1 Maschine schafft {fmt(perMachine, 2)}/min (Auslastung {fmt((rate / perMachine) * 100, 0)} %)
+      1 Maschine schafft {fmt(perMachine, 2)}/min, du nutzt sie nur zu {fmt((rate / perMachine) * 100, 0)} %
       <button className="link" onClick={() => onApply(Math.round(perMachine * 1000) / 1000)}>
         auf {fmt(perMachine, 2)}/min setzen
       </button>
@@ -323,9 +368,8 @@ function RecipeSelect({ item, value, onChange }: { item: ItemId; value: string |
 
 /**
  * Merged "waterfall" tree: every item appears once with its total rate and
- * machine count. Inputs come before the products they feed; each item is
- * indented one step left of the product furthest downstream it feeds into,
- * so the desired products sit at the bottom right.
+ * machine count. Inputs come before the products they feed. Items are indented
+ * by production stage: all raw resources on the left, products further right.
  */
 function FlowTree({
   result,
@@ -352,14 +396,6 @@ function FlowTree({
   };
   for (const t of result.targets) visit(t.item);
 
-  // steps to the furthest target (consumers are always later in `order`)
-  const dist = new Map<ItemId, number>();
-  for (const item of [...order].reverse()) {
-    const cs = consumers.get(item) ?? [];
-    dist.set(item, cs.length ? Math.max(...cs.map((c) => (dist.get(c.item) ?? 0) + 1)) : 0);
-  }
-  const maxDist = Math.max(0, ...dist.values());
-
   return (
     <div className="tree">
       {order.map((item) => {
@@ -372,7 +408,7 @@ function FlowTree({
           <div
             key={item}
             className={`tree-head${isTarget ? ' target-line' : ''}${l?.inputs.length ? ' has-children' : ''}`}
-            style={{ marginLeft: (maxDist - (dist.get(item) ?? 0)) * 26 }}
+            style={{ marginLeft: (l?.stage ?? 0) * 26 }}
           >
             <span className="caret">{l?.inputs.length ? '▸' : '•'}</span>
             {isTarget && <span className="target-mark">★ </span>}
@@ -387,10 +423,10 @@ function FlowTree({
             {(consumers.get(item) ?? []).length > 0 && (
               <span className="tree-to">
                 {' '}
-                → {(consumers.get(item) ?? []).map((c) => `${itemName(c.item)} ${fmt(c.rate, 2)}`).join(', ')}
+                → {(consumers.get(item) ?? []).map((c) => `${itemName(c.item)} (${fmt(c.rate, 2)}/min)`).join(', ')}
               </span>
             )}
-            {isTarget && <span className="tree-to"> → Ziel {fmt(targetRate.get(item)!, 2)}</span>}
+            {isTarget && <span className="tree-to"> → Ziel ({fmt(targetRate.get(item)!, 2)}/min)</span>}
           </div>
         );
       })}

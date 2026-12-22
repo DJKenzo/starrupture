@@ -20,6 +20,8 @@ export interface Machine {
   kind: 'extractor' | 'production';
   /** Tier for sorting / grouping. */
   tier: number;
+  /** Building material for one machine, missing if unknown. */
+  cost?: Stack;
 }
 
 export interface Item {
@@ -51,18 +53,18 @@ export interface Recipe {
 }
 
 export const machines: Machine[] = [
-  { id: 'ore-excavator', name: 'Ore Excavator', power: 5, kind: 'extractor', tier: 0 },
-  { id: 'helium-extractor', name: 'Helium-3 Extractor', power: 15, kind: 'extractor', tier: 0 },
-  { id: 'sulfur-extractor', name: 'Sulfur Extractor', power: 40, kind: 'extractor', tier: 0 },
-  { id: 'smelter', name: 'Smelter', power: 5, kind: 'production', tier: 1 },
-  { id: 'fabricator', name: 'Fabricator', power: 10, kind: 'production', tier: 1 },
-  { id: 'fabricator-v2', name: 'Fabricator v.2', power: 25, kind: 'production', tier: 2 },
-  { id: 'furnace', name: 'Furnace', power: 20, kind: 'production', tier: 2 },
-  { id: 'furnace-v2', name: 'Furnace v.2', power: 50, kind: 'production', tier: 3 },
-  { id: 'refinery', name: 'Refinery', power: 40, kind: 'production', tier: 3 },
-  { id: 'mega-press', name: 'Mega Press', power: 30, kind: 'production', tier: 3 },
+  { id: 'ore-excavator', name: 'Ore Excavator', power: 5, kind: 'extractor', tier: 0, cost: { item: 'basic-building-material', amount: 80 } },
+  { id: 'helium-extractor', name: 'Helium-3 Extractor', power: 15, kind: 'extractor', tier: 0, cost: { item: 'basic-building-material', amount: 250 } },
+  { id: 'sulfur-extractor', name: 'Sulfur Extractor', power: 40, kind: 'extractor', tier: 0, cost: { item: 'intermediate-building-material', amount: 120 } },
+  { id: 'smelter', name: 'Smelter', power: 5, kind: 'production', tier: 1, cost: { item: 'basic-building-material', amount: 100 } },
+  { id: 'fabricator', name: 'Fabricator', power: 10, kind: 'production', tier: 1, cost: { item: 'basic-building-material', amount: 140 } },
+  { id: 'fabricator-v2', name: 'Fabricator v.2', power: 25, kind: 'production', tier: 2, cost: { item: 'basic-building-material', amount: 350 } },
+  { id: 'furnace', name: 'Furnace', power: 20, kind: 'production', tier: 2, cost: { item: 'basic-building-material', amount: 200 } },
+  { id: 'furnace-v2', name: 'Furnace v.2', power: 50, kind: 'production', tier: 3, cost: { item: 'basic-building-material', amount: 450 } },
+  { id: 'refinery', name: 'Refinery', power: 40, kind: 'production', tier: 3, cost: { item: 'intermediate-building-material', amount: 150 } },
+  { id: 'mega-press', name: 'Mega Press', power: 30, kind: 'production', tier: 3, cost: { item: 'intermediate-building-material', amount: 80 } },
   { id: 'pyro-forge', name: 'Pyro Forge', power: null, kind: 'production', tier: 4 },
-  { id: 'assembler', name: 'Assembler', power: 60, kind: 'production', tier: 4 },
+  { id: 'assembler', name: 'Assembler', power: 60, kind: 'production', tier: 4, cost: { item: 'intermediate-building-material', amount: 200 } },
   { id: 'compounder', name: 'Compounder', power: null, kind: 'production', tier: 4 },
   { id: 'constructorizer', name: 'Constructorizer', power: null, kind: 'production', tier: 5 },
 ];

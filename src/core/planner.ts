@@ -37,6 +37,8 @@ export interface PlanLine {
   inputs: Flow[];
   /** Production depth: 0 = target, higher = further upstream. */
   depth: number;
+  /** Production stage: 0 = raw resource, otherwise one above its highest input. */
+  stage: number;
   /** Rails needed to carry the output with the given rail capacity. */
   railsOut: number;
   /** Items/min one machine produces at 100 %. */
@@ -145,13 +147,29 @@ export function plan(targets: Target[], opts: PlanOptions = {}): Plan {
       power,
       inputs,
       depth: depth.get(item) ?? 0,
+      stage: 0,
       railsOut: ceilSafe(rate / railCapacity),
       perMachine,
     });
   }
 
+  // `lines` lists consumers before producers, so walk it backwards
+  const stage = new Map<ItemId, number>();
+  for (const l of [...lines].reverse()) {
+    l.stage = l.inputs.length ? 1 + Math.max(...l.inputs.map((f) => stage.get(f.item) ?? 0)) : 0;
+    stage.set(l.item, l.stage);
+  }
+
   lines.sort((a, b) => a.depth - b.depth);
   return { targets: valid, lines, imports, demand, totalPower, unknownPower, totalMachines, cycle };
+}
+
+/**
+ * Factor by which all targets can grow before any line needs another machine
+ * (1 = some line is already at 100 %).
+ */
+export function headroom(p: Plan): number {
+  return p.lines.length ? Math.min(...p.lines.map((l) => l.machines / l.machinesExact)) : 1;
 }
 
 /** Items/min of `item` one machine produces at 100 % with the chosen recipe (undefined if imported). */

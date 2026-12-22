@@ -4,7 +4,7 @@ Ressourcen- und Rezeptplaner für **StarRupture** (Web-App, Deutsch).
 
 ## Funktionen
 
-- **Rechner**: Ziel-Item und Menge pro Minute eingeben. Die App zeigt, welche Maschinen du brauchst (exakt und aufgerundet), wie stark die letzte Maschine ausgelastet ist, welche Rohstoffe und Extraktoren nötig sind, wie viel Strom verbraucht wird und wie viele Rails pro Strang nötig sind. Mehrere Ziele gleichzeitig sind möglich. Für jedes Item lässt sich ein Rezept (inkl. v.2-Alternativen) wählen oder auf „Import“ stellen. Ansicht als Tabelle oder Baum.
+- **Rechner**: Ziel-Item und Menge pro Minute eingeben. Die App zeigt, welche Maschinen du brauchst (exakt und aufgerundet), wie stark die letzte Maschine ausgelastet ist, welche Rohstoffe und Extraktoren nötig sind, wie viel Strom verbraucht wird und wie viele Rails pro Strang nötig sind. Mehrere Ziele gleichzeitig sind möglich. Für jedes Item lässt sich ein Rezept (inkl. v.2-Alternativen) wählen oder auf „Import“ stellen. Ansicht als Tabelle oder Baum. Außerdem zeigt sie die Baukosten und wie viel die nötigen Maschinen maximal schaffen.
 - **Fabrik-Planer**: Baue deine tatsächliche Kette nach (Maschinentyp, Rezept, Anzahl, Erz-Reinheit, externe Zufuhr). Die Simulation zeigt pro Maschinengruppe:
   - 🟢 voll ausgelastet
   - 🟡 zu wenig Input (mit dem fehlenden Item und der Menge)
